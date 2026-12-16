@@ -31,7 +31,7 @@ Item {
         : gridColumns * gridCell + Kirigami.Units.smallSpacing * 2
     Layout.preferredHeight: systemTrayState.activeApplet
         ? Math.max(systemTrayState.activeApplet.fullRepresentationItem?.implicitHeight ?? 0, Kirigami.Units.gridUnit * 24)
-        : Math.max(gridRows * gridCell, hiddenLayout.contentHeight) + Kirigami.Units.smallSpacing * 2
+        : gridRows * gridCell + Kirigami.Units.smallSpacing * 2
 
     HoverHandler {
         onHoveredChanged: if (!hovered) {
