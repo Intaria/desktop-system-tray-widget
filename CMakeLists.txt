@@ -65,6 +65,10 @@ ecm_qt_declare_logging_category(systemtray_SRCS HEADER debug.h
     DESCRIPTION "plasma applet systemtray"
 )
 
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/package/metadata.json" _tray_metadata)
+string(JSON _tray_metadata REMOVE "${_tray_metadata}" KPlugin Id)
+file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/src/metadata-embedded.json" "${_tray_metadata}")
+
 add_subdirectory(vendor/libdbusmenuqt)
 
 add_library(intaria.desktop-system-tray-widget MODULE ${systemtray_SRCS})

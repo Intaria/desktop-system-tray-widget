@@ -600,7 +600,7 @@ void SystemTray::scroll(const QString &service, int delta, const QString &direct
     source->scroll(delta, direction);
 }
 
-K_PLUGIN_CLASS_WITH_JSON(SystemTray, "metadata.json")
+K_PLUGIN_CLASS_WITH_JSON(SystemTray, "metadata-embedded.json")
 
 #include "systemtray.moc"
 

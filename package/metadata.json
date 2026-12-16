@@ -2,7 +2,7 @@
     "KPackageStructure": "Plasma/Applet",
     "KPlugin": {
         "Id": "intaria.desktop-system-tray-widget",
-        "Version": "1.0.0",
+        "Version": "1.0.1",
         "Authors": [
             {
                 "Email": "mart@kde.org",
