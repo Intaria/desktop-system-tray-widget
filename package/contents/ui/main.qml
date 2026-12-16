@@ -13,7 +13,6 @@ import QtQuick.Layouts
 import org.kde.draganddrop as DnD
 import org.kde.kirigami as Kirigami
 import org.kde.kitemmodels as KItemModels
-import org.kde.ksvg as KSvg
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 
@@ -364,82 +363,6 @@ ContainmentItem {
                 }
 
                 // Draws a line between the applet dialog and the panel
-                KSvg.SvgItem {
-                    id: separator
-                    // Only draw for popups of panel applets, not desktop applets
-                    visible: [PlasmaCore.Types.TopEdge, PlasmaCore.Types.LeftEdge, PlasmaCore.Types.RightEdge, PlasmaCore.Types.BottomEdge]
-                        .includes(Plasmoid.location) && !dialog.margin
-                    anchors {
-                        topMargin: -dialog.topPadding
-                        leftMargin: -dialog.leftPadding
-                        rightMargin: -dialog.rightPadding
-                        bottomMargin: -dialog.bottomPadding
-                    }
-                    z: 999 /* Draw the line on top of the applet */
-                    elementId: (Plasmoid.location === PlasmaCore.Types.TopEdge || Plasmoid.location === PlasmaCore.Types.BottomEdge) ? "horizontal-line" : "vertical-line"
-                    imagePath: "widgets/line"
-                    // QTBUG-120464: Use AnchorChanges instead of bindings as it's officially supported: https://doc.qt.io/qt-6/qtquick-positioning-anchors.html#changing-anchors
-                    states: [
-                        State {
-                            when: Plasmoid.location === PlasmaCore.Types.TopEdge
-                            AnchorChanges {
-                                target: separator
-                                anchors {
-                                    top: separator.parent.top
-                                    left: separator.parent.left
-                                    right: separator.parent.right
-                                }
-                            }
-                            PropertyChanges {
-                                separator.height: 1
-                            }
-                        },
-                        State {
-                            when: Plasmoid.location === PlasmaCore.Types.LeftEdge
-                            AnchorChanges {
-                                target: separator
-                                anchors {
-                                    left: separator.parent.left
-                                    top: separator.parent.top
-                                    bottom: separator.parent.bottom
-                                }
-                            }
-                            PropertyChanges {
-                                separator.width: 1
-                            }
-                        },
-                        State {
-                            when: Plasmoid.location === PlasmaCore.Types.RightEdge
-                            AnchorChanges {
-                                target: separator
-                                anchors {
-                                    top: separator.parent.top
-                                    right: separator.parent.right
-                                    bottom: separator.parent.bottom
-                                }
-                            }
-                            PropertyChanges {
-                                separator.width: 1
-                            }
-                        },
-                        State {
-                            when: Plasmoid.location === PlasmaCore.Types.BottomEdge
-                            AnchorChanges {
-                                target: separator
-                                anchors {
-                                    left: separator.parent.left
-                                    right: separator.parent.right
-                                    bottom: separator.parent.bottom
-                                }
-                            }
-                            PropertyChanges {
-                                separator.height: 1
-                            }
-                        }
-                    ]
-                }
-
-                LayoutMirroring.enabled: Application.layoutDirection === Qt.RightToLeft
                 LayoutMirroring.childrenInherit: true
             }
         }

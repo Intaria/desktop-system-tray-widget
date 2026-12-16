@@ -8,6 +8,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls as QQC2
 
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.plasma.extras as PlasmaExtras
@@ -19,6 +20,11 @@ PlasmaComponents3.ScrollView {
 
     hoverEnabled: true
     background: null
+
+    // Окно всегда подгоняется под сетку — полосы прокрутки не нужны,
+    // а вертикальная ещё и забирала ширину и ломала раскладку на ряды
+    QQC2.ScrollBar.vertical.policy: QQC2.ScrollBar.AlwaysOff
+    QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
 
     GridView {
         id: hiddenTasks
