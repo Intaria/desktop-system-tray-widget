@@ -21,8 +21,8 @@ ContainmentItem {
 
     readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
 
-    Layout.minimumWidth: vertical ? Kirigami.Units.iconSizes.small : mainLayout.implicitWidth + Kirigami.Units.smallSpacing
-    Layout.minimumHeight: vertical ? mainLayout.implicitHeight + Kirigami.Units.smallSpacing : Kirigami.Units.iconSizes.small
+    Layout.minimumWidth: vertical ? Kirigami.Units.iconSizes.small : mainLayout.implicitWidth
+    Layout.minimumHeight: vertical ? mainLayout.implicitHeight : Kirigami.Units.iconSizes.small
 
     LayoutMirroring.enabled: !vertical && Application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
@@ -247,8 +247,10 @@ ContainmentItem {
                 }
 
                 //depending on the form factor, we are calculating only one dimension, second is always the same as root/parent
-                implicitHeight: root.vertical ? cellHeight * Math.ceil(count / rowsOrColumns) : root.height
-                implicitWidth: !root.vertical ? cellWidth * Math.ceil(count / rowsOrColumns) : root.width
+                // Subtract the trailing cellSpacing of the last column/row: that space is
+                // not visible content, only the gap after the last icon
+                implicitHeight: root.vertical ? cellHeight * Math.ceil(count / rowsOrColumns) - (count > 0 ? cellSpacing : 0) : root.height
+                implicitWidth: !root.vertical ? cellWidth * Math.ceil(count / rowsOrColumns) - (count > 0 ? cellSpacing : 0) : root.width
 
                 readonly property int itemSize: {
                     if (autoSize) {
