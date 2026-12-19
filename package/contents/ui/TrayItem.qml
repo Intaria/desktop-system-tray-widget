@@ -81,12 +81,9 @@ PlasmaCore.ToolTipArea {
 
     Kirigami.Icon {
         anchors.centerIn: parent
-        // как upstream AbstractItem: в панели roundedIconSize от высоты,
-        // в popup — iconSizes.medium
-        width: trayItem.inHiddenLayout
-            ? Kirigami.Units.iconSizes.medium
-            : Kirigami.Units.iconSizes.roundedIconSize(
-                Math.min(trayItem.width, trayItem.height))
+        // как у форка: scaleIconsToFit=false по умолчанию — иконки
+        // всегда smallMedium, и в панели, и в popup
+        width: Kirigami.Units.iconSizes.smallMedium
         height: width
         source: {
             if (trayItem.needsAttention && trayItem.item.attentionIcon) {

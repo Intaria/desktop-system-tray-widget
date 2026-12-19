@@ -43,14 +43,14 @@ PlasmoidItem {
     // itemSize — как у upstream: roundedIconSize от высоты панели
     compactRepresentation: RowLayout {
         id: stripRow
-        spacing: Kirigami.Units.smallSpacing
+        spacing: Kirigami.Units.smallSpacing * 2
 
-        readonly property int itemSize: Kirigami.Units.iconSizes
-            .roundedIconSize(stripRow.height)
+        // форк: scaleIconsToFit=false, iconSize=SmallMedium по умолчанию
+        readonly property int itemSize: Kirigami.Units.iconSizes.smallMedium
 
         ExpanderArrow {
             Layout.fillHeight: true
-            Layout.preferredWidth: height
+            Layout.preferredWidth: Math.round(stripRow.itemSize * 0.9)
             iconSize: stripRow.itemSize
             expanded: root.trayExpanded
             visible: root.hiddenItems.length > 0
@@ -69,7 +69,7 @@ PlasmoidItem {
                 inHiddenLayout: false
                 bridge: bridge
                 Layout.fillHeight: true
-                Layout.preferredWidth: height
+                Layout.preferredWidth: stripRow.itemSize
 
                 onMenuRequested: item => menuHost.openFor(item, this)
             }

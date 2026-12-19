@@ -18,6 +18,7 @@ PlasmaCore.ToolTipArea {
 
     property bool expanded: false
     property int iconSize: Kirigami.Units.iconSizes.smallMedium
+    // ячейка от iconSize (как у форка), Layout задаёт только высоту
 
     implicitWidth: Math.round(iconSize * 0.9)
     implicitHeight: Math.round(iconSize * 0.9)
