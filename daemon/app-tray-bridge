@@ -9,7 +9,6 @@
 # ридер апплета поллит tail-ом, как у аудио-визуализатора.
 # Зависимости: python-gobject, PIL (уже в системе).
 
-import base64
 import io
 import json
 import os
@@ -20,6 +19,7 @@ from gi.repository import Gio, GLib
 from PIL import Image
 
 STATE_PATH = "/tmp/opencode/sni-state.json"
+ICONS_DIR = "/tmp/opencode/sni-icons"
 WATCHER_SERVICE = "org.kde.StatusNotifierWatcher"
 WATCHER_PATH = "/StatusNotifierWatcher"
 SNI_IFACE = "org.kde.StatusNotifierItem"
@@ -70,13 +70,13 @@ def pixmap_key(pixmaps):
     return tuple((p[0], p[1], bytes(p[2])) for p in pixmaps)
 
 
-def cached_pixmap(service, pixmaps):
+def cached_pixmap(service, field, pixmaps):
     key = pixmap_key(pixmaps)
-    cached = icon_cache.get(service)
+    cached = icon_cache.get((service, field))
     if cached and cached[0] == key:
         return cached[1]
-    url = pixmap_to_dataurl(pixmaps)
-    icon_cache[service] = (key, url)
+    url = pixmap_to_file(service, field, pixmaps)
+    icon_cache[(service, field)] = (key, url)
     return url
 
 
@@ -88,7 +88,18 @@ def call(service, path, iface, method, signature, args):
     )
 
 
-def pixmap_to_dataurl(pixmaps):
+def icon_file(service, field):
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in service)
+    return os.path.join(ICONS_DIR, f"{safe}-{field}.png")
+
+
+def write_png(path, img):
+    tmp = path + ".tmp"
+    img.save(tmp, "PNG")
+    os.replace(tmp, path)
+
+
+def pixmap_to_file(service, field, pixmaps):
     """a(iiay) — (width, height, ARGB32 bytes) -> PNG data URL.
     Панель рендерит иконки до ~48px: берём ближайшую к 64px сверху,
     гигантские пиксмапы (256+) не кодируем — иначе состояние раздувается."""
@@ -110,9 +121,9 @@ def pixmap_to_dataurl(pixmaps):
         scale = 64 / max(w, h)
         img = img.resize((max(1, round(w * scale)), max(1, round(h * scale))),
                          Image.LANCZOS)
-    buf = io.BytesIO()
-    img.save(buf, "PNG")
-    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    path = icon_file(service, field)
+    write_png(path, img)
+    return "file://" + path
 
 
 def parse_menu_node(node):
@@ -172,11 +183,17 @@ def item_state(service, path):
         except (IndexError, TypeError):
             pass
 
-    icon_name = props.get("IconName") or ""
-    icon = icon_name if icon_name else cached_pixmap(service, props.get("IconPixmap") or [])
-    attention_icon_name = props.get("AttentionIconName") or ""
+    # имя иконки может быть темой ИЛИ абсолютным путём — путь обёртываем file://
+    def normalize_name(name):
+        if name.startswith("/"):
+            return "file://" + name
+        return name
+
+    icon_name = normalize_name(props.get("IconName") or "")
+    icon = icon_name if icon_name else cached_pixmap(service, "icon", props.get("IconPixmap") or [])
+    attention_icon_name = normalize_name(props.get("AttentionIconName") or "")
     attention_icon = attention_icon_name if attention_icon_name else \
-        cached_pixmap(service, props.get("AttentionIconPixmap") or [])
+        cached_pixmap(service, "attention", props.get("AttentionIconPixmap") or [])
 
     menu_path = str(props.get("Menu") or "")
     if menu_path and not menu_path.startswith("/"):
@@ -248,7 +265,8 @@ def add_item(registered):
 def remove_item(service):
     if service in items:
         del items[service]
-        icon_cache.pop(service, None)
+        for key in [k for k in icon_cache if k[0] == service]:
+            del icon_cache[key]
         write_state()
 
 
@@ -301,8 +319,8 @@ def initial_load():
 
 
 def main():
-    if not os.path.isdir(os.path.dirname(STATE_PATH)):
-        os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+    for d in (os.path.dirname(STATE_PATH), ICONS_DIR):
+        os.makedirs(d, exist_ok=True)
 
     for iface, handler in (
         (WATCHER_SERVICE, on_watcher_signal),

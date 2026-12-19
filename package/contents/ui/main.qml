@@ -39,16 +39,23 @@ PlasmoidItem {
     readonly property var hiddenItems: bridge.items.filter(
         it => !panelIdsList.includes(it.id) || it.status === "Passive")
 
-    // полоса: стрелка СЛЕВА (как у форка), затем иконки
+    // полоса: стрелка СЛЕВА (как у форка), затем иконки.
+    // itemSize — как у upstream: roundedIconSize от высоты панели
     compactRepresentation: RowLayout {
         id: stripRow
         spacing: Kirigami.Units.smallSpacing
 
+        readonly property int itemSize: Kirigami.Units.iconSizes
+            .roundedIconSize(stripRow.height)
+
         ExpanderArrow {
             Layout.fillHeight: true
             Layout.preferredWidth: height
+            iconSize: stripRow.itemSize
             expanded: root.trayExpanded
             visible: root.hiddenItems.length > 0
+
+            onToggled: root.expanded = !root.expanded
         }
 
         Repeater {
@@ -74,9 +81,9 @@ PlasmoidItem {
         bridge: bridge
 
         onPopupVisibilityChanged: visible => root.trayExpanded = visible
-        onItemClicked: Plasmoid.expanded = false
+        onItemClicked: root.expanded = false
         onMenuRequested: item => {
-            Plasmoid.expanded = false;
+            root.expanded = false;
             menuHost.openFor(item, root);
         }
     }

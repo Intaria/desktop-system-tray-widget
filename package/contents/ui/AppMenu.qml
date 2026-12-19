@@ -50,7 +50,7 @@ Item {
             for (let i = 0; i < node.children.length; i++) {
                 inner += buildNode(node.children[i]);
             }
-            return "PlasmaComponents3.Menu { title: " + esc(node.label)
+            return "PlasmaComponents3.Menu { popupType: QQC2.Popup.Window; title: " + esc(node.label)
                 + "; enabled: " + (node.enabled !== false) + inner + " }";
         }
         return buildItem(node);
@@ -69,8 +69,10 @@ Item {
         }
 
         const qml = "import QtQuick\n"
+            + "import QtQuick.Controls as QQC2\n"
             + "import org.kde.plasma.components as PlasmaComponents3\n"
             + "PlasmaComponents3.Menu {\n"
+            + "    popupType: QQC2.Popup.Window\n"
             + "    onClosed: menuHost.onMenuClosed()\n"
             + body
             + "}\n";

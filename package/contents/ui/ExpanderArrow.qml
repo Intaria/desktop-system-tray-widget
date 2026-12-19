@@ -39,8 +39,10 @@ PlasmaCore.ToolTipArea {
         }
     }
 
+    signal toggled()
+
     TapHandler {
-        onTapped: Plasmoid.expanded = !Plasmoid.expanded
+        onTapped: expander.toggled()
     }
 
     Kirigami.Icon {
