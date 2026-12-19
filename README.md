@@ -1,30 +1,25 @@
-# Системный лоток
+# App Tray — лоток иконок приложений (SNI)
 
-Форк виджета «Системный лоток» KDE Plasma: C++-плагин + QML-пакет (KPackage).
+Собственный хостинг SNI-иконок без форка системного лотка:
+демон-мост (Python/Gio) пассивно слушает `org.kde.StatusNotifierWatcher`
+(его держит kded6 — конфликтов нет), вынимает иконки/тултипы/меню
+(DBusMenu) и пишет атомарно JSON-состояние; QML-апплет читает его
+поллингом и рисует полосу/попап/меню. Клики уходят прямыми busctl-
+вызовами к приложениям.
 
-Based on kde/plasma-workspace@b69064a.
+Зависимости: python-gobject, PIL. Системный лоток при этом остаётся
+стоковым (обновляется с Plasma) и держит только системные плазмоиды,
+SNI-элементы в нём отключаются через `disabledStatusNotifiers`.
 
 ## Структура
 
-- `package/` — QML-пакет: `contents/ui/`, `contents/config/`, `metadata.json`
-- `src/` — C++-плагин, фабрика `K_PLUGIN_CLASS_WITH_JSON`
-- `vendor/` — libdbusmenuqt, dbus-описания, `systemtraytypedefs.h`
-- `dist/` — результат сборки: `intaria.desktop-system-tray-widget.so`
-
-## Сборка
-
-```sh
-cmake -B build -S .
-cmake --build build
-```
-
-Зависимости: `cmake`, `extra-cmake-modules`, Qt6 (DBus Gui GuiPrivate Quick Qml Widgets), KF6 (Config CoreAddons IconThemes I18n ItemModels JobWidgets KIO Service StatusNotifierItem WindowSystem XmlGui), Plasma (libplasma).
+- `package/` — плазмоид `intaria.desktop-app-tray`
+- `daemon/app-tray-bridge` — демон (юнит `app-tray-bridge`, PartOf шелла)
+- Состояние: `/tmp/opencode/sni-state.json` (запись только при изменении,
+  heartbeat через utime)
 
 ## Установка
 
-```sh
-kpackagetool6 --type Plasma/Applet -i package/
-sudo cp dist/intaria.desktop-system-tray-widget.so /usr/lib/qt6/plugins/plasma/applets/
-```
-
-Обновление: `kpackagetool6 --type Plasma/Applet -u package/`, копирование `.so` повторить.
+Демон → `~/.local/bin/app-tray-bridge`, пакет через kpackagetool6.
+Модуль os-config: `widgets/default/app-tray` (установка + размещение +
+конфиг panelIds + отключение SNI у стокового лотка).

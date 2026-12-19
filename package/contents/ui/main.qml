@@ -1,372 +1,78 @@
 /*
-    SPDX-FileCopyrightText: 2011 Marco Martin <mart@kde.org>
-    SPDX-FileCopyrightText: 2020 Konrad Materka <materka@gmail.com>
-    SPDX-FileCopyrightText: 2026 Nathaniel Krebs <areyoufeelingitnowmrkrebs@gmail.com>
-
-    SPDX-License-Identifier: LGPL-2.0-or-later
+    SPDX-License-Identifier: GPL-2.0-or-later
 */
+
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
 
-import org.kde.draganddrop as DnD
 import org.kde.kirigami as Kirigami
-import org.kde.kitemmodels as KItemModels
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 
-ContainmentItem {
+PlasmoidItem {
     id: root
 
-    readonly property bool vertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
+    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
 
-    Layout.minimumWidth: vertical ? Kirigami.Units.iconSizes.small : mainLayout.implicitWidth
-    Layout.minimumHeight: vertical ? mainLayout.implicitHeight : Kirigami.Units.iconSizes.small
-
-    LayoutMirroring.enabled: !vertical && Application.layoutDirection === Qt.RightToLeft
-    LayoutMirroring.childrenInherit: true
-
-    readonly property alias systemTrayState: systemTrayState
-    readonly property alias itemSize: tasksGrid.itemSize
-    readonly property alias visibleLayout: tasksGrid
-    readonly property alias hiddenLayout: expandedRepresentation.hiddenLayout
-    readonly property bool oneRowOrColumn: tasksGrid.rowsOrColumns === 1
-
-    readonly property alias hiddenModel: hiddenModel
-
-    Component.onCompleted: {
-        // We need all the plasmoiditems to be there for correct working of shortcuts.
-        // Instantiators create the plasmoiditems: ensure this is done after
-        // this containmentitem actually  exists so they can be immediately parented properly
-        // set active and not the model, as this will cause an assert deep in Qt
-        activeInstantiator.active = true;
-        hiddenInstantiator.active = true;
+    SniBridge {
+        id: bridge
     }
 
-    Connections {
-        target: Plasmoid
-        function onActivated() {
-            Containment.containment.status = PlasmaCore.Types.AcceptingInputStatus
-            tasksGrid.itemAtIndex(0).forceActiveFocus(Qt.ShortcutFocusReason)
+    AppMenu {
+        id: menuHost
+        bridge: bridge
+    }
+
+    // разделение: панель vs popup
+    // как у системного лотка: перечисленные — в панели, остальное — в popup
+    readonly property var panelIdsList: {
+        const raw = Plasmoid.configuration.panelIds || "";
+        return raw.split(",").map(s => s.trim()).filter(s => s.length > 0);
+    }
+
+    readonly property var visibleItems: bridge.items.filter(
+        it => panelIdsList.includes(it.id) && it.status !== "Passive")
+    readonly property var hiddenItems: bridge.items.filter(
+        it => !panelIdsList.includes(it.id) || it.status === "Passive")
+
+    compactRepresentation: RowLayout {
+        id: stripRow
+        spacing: Kirigami.Units.smallSpacing
+
+        Repeater {
+            model: root.visibleItems
+
+            TrayItem {
+                required property var modelData
+                required property int index
+
+                item: modelData
+                inHiddenLayout: false
+                bridge: bridge
+                Layout.fillHeight: true
+                Layout.preferredWidth: height
+
+                onMenuRequested: item => menuHost.openFor(item, this)
+            }
         }
-    }
 
-    KItemModels.KSortFilterProxyModel {
-        id: activeModel
-        filterRoleName: "effectiveStatus"
-        dynamicSortFilter: !root.filtersFrozen
-        filterRowCallback: (sourceRow, sourceParent) => {
-            let value = sourceModel.data(sourceModel.index(sourceRow, 0, sourceParent), filterRole);
-            return value === PlasmaCore.Types.ActiveStatus;
-        }
-        Component.onCompleted: sourceModel = Plasmoid.systemTrayModel // avoid unnecessary binding, it causes loops
-    }
-
-    KItemModels.KSortFilterProxyModel {
-        id: hiddenModel
-        filterRoleName: "effectiveStatus"
-        dynamicSortFilter: !root.filtersFrozen
-        filterRowCallback: (sourceRow, sourceParent) => {
-            let value = sourceModel.data(sourceModel.index(sourceRow, 0, sourceParent), filterRole);
-            return value === PlasmaCore.Types.PassiveStatus
-        }
-        Component.onCompleted: sourceModel = Plasmoid.systemTrayModel // avoid unnecessary binding, it causes loops
-    }
-
-
-    // Re-evaluate filters to apply any status changes that accumulated
-    // when filters were frozen because the user was likely interacting with the SystemTray.
-    // Freezing tries to prevent content changing under their hands.
-    readonly property bool filtersFrozen: systemTrayState.expanded
-        && (dialog.active || (trayHover.hovered && Qt.application.state !== Qt.ApplicationActive))
-
-    onFiltersFrozenChanged: {
-        if (!filtersFrozen) {
-            activeModel.invalidateFilter();
-            hiddenModel.invalidateFilter();
+        ExpanderArrow {
+            Layout.fillHeight: true
+            Layout.preferredWidth: height
+            visible: root.hiddenItems.length > 0
         }
     }
 
-    HoverHandler {
-        id: trayHover
-    }
+    fullRepresentation: HiddenPopup {
+        hiddenItems: root.hiddenItems
+        bridge: bridge
 
-    Instantiator {
-        id: hiddenInstantiator
-        // It's important that those are inactive at creation time
-        // to not create plasmoiditems too soon
-        active: false
-        model: hiddenModel
-        delegate: Connections {
-            required property QtObject applet
-            required property int row
-            target: applet
-            function onExpandedChanged(expanded: bool) {
-                if (expanded) {
-                    systemTrayState.setActiveApplet(applet, row)
-                }
-            }
-        }
-    }
-
-    Instantiator {
-        id: activeInstantiator
-        active: false
-        model:activeModel
-        delegate: Connections {
-            required property QtObject applet
-            required property int row
-            target: applet
-            function onExpandedChanged(expanded: bool) {
-                if (expanded) {
-                    systemTrayState.setActiveApplet(applet, row)
-                }
-            }
-        }
-    }
-
-    MouseArea {
-        anchors.fill: parent
-
-        onWheel: wheel => {
-            // Don't propagate unhandled wheel events
-            wheel.accepted = true;
-        }
-
-        SystemTrayState {
-            id: systemTrayState
-        }
-
-        CurrentItemHighLight {
-            location: Plasmoid.location
-            parent: root
-        }
-
-        DnD.DropArea {
-            anchors.fill: parent
-
-            preventStealing: true
-
-            /** Extracts the name of the system tray applet in the drag data if present
-            * otherwise returns null*/
-            function systemTrayAppletName(event) {
-                if (event.mimeData.formats.indexOf("text/x-plasmoidservicename") < 0) {
-                    return null;
-                }
-                const plasmoidId = event.mimeData.getDataAsByteArray("text/x-plasmoidservicename");
-
-                if (!Plasmoid.isSystemTrayApplet(plasmoidId)) {
-                    return null;
-                }
-                return plasmoidId;
-            }
-
-            onDragEnter: event => {
-                if (!systemTrayAppletName(event)) {
-                    event.ignore();
-                }
-            }
-
-            onDrop: event => {
-                const plasmoidId = systemTrayAppletName(event);
-                if (!plasmoidId) {
-                    event.ignore();
-                    return;
-                }
-
-                if (Plasmoid.configuration.extraItems.indexOf(plasmoidId) < 0) {
-                    const extraItems = Plasmoid.configuration.extraItems;
-                    extraItems.push(plasmoidId);
-                    Plasmoid.configuration.extraItems = extraItems;
-                }
-            }
-        }
-
-
-        //Main Layout
-        GridLayout {
-            id: mainLayout
-
-            rowSpacing: 0
-            columnSpacing: 0
-            anchors.fill: parent
-
-            flow: root.vertical ? GridLayout.TopToBottom : GridLayout.LeftToRight
-
-            ExpanderArrow {
-                id: expander
-
-                Layout.row: 0
-                Layout.column: 0
-
-                Layout.fillWidth: vertical
-                Layout.fillHeight: !vertical
-                Layout.alignment: vertical ? Qt.AlignVCenter : Qt.AlignHCenter
-                iconSize: tasksGrid.itemSize
-                visible: root.hiddenLayout.itemCount > 0
-            }
-
-            GridView {
-                id: tasksGrid
-
-                Layout.row: root.vertical ? 1 : 0 // Explicitly define grid coordinates
-                Layout.column: root.vertical ? 0 : 1 // to prevent overlapping
-
-                Layout.alignment: Qt.AlignCenter
-
-                interactive: false //disable features we don't need
-                flow: root.vertical ? GridView.LeftToRight : GridView.TopToBottom
-
-                // The icon size to display when not using the auto-scaling setting
-                readonly property int smallIconSize: Plasmoid.configuration.iconSize === 0 ? Kirigami.Units.iconSizes.small : Kirigami.Units.iconSizes.smallMedium
-
-                readonly property bool autoSize: Plasmoid.configuration.scaleIconsToFit
-
-                readonly property int gridThickness: root.vertical ? root.width : root.height
-                // Should change to 2 rows/columns on a 56px panel (in standard DPI)
-                readonly property int rowsOrColumns: autoSize ? 1 : Math.max(1, Math.min(count, Math.floor(gridThickness / (smallIconSize + Kirigami.Units.smallSpacing))))
-
-                // Add margins only if the panel is larger than a small icon (to avoid large gaps between tiny icons)
-                readonly property int cellSpacing: Kirigami.Units.smallSpacing * Plasmoid.configuration.iconSpacing
-                readonly property int smallSizeCellLength: gridThickness < smallIconSize ? smallIconSize : smallIconSize + cellSpacing
-
-                cellHeight: {
-                    if (root.vertical) {
-                        return autoSize ? itemSize + (gridThickness < itemSize ? 0 : cellSpacing) : smallSizeCellLength
-                    } else {
-                        return autoSize ? root.height : Math.floor(root.height / rowsOrColumns)
-                    }
-                }
-                cellWidth: {
-                    if (root.vertical) {
-                        return autoSize ? root.width : Math.floor(root.width / rowsOrColumns)
-                    } else {
-                        return autoSize ? itemSize + (gridThickness < itemSize ? 0 : cellSpacing) : smallSizeCellLength
-                    }
-                }
-
-                //depending on the form factor, we are calculating only one dimension, second is always the same as root/parent
-                // Subtract the trailing cellSpacing of the last column/row: that space is
-                // not visible content, only the gap after the last icon
-                implicitHeight: root.vertical ? cellHeight * Math.ceil(count / rowsOrColumns) - (count > 0 ? cellSpacing : 0) : root.height
-                implicitWidth: !root.vertical ? cellWidth * Math.ceil(count / rowsOrColumns) - (count > 0 ? cellSpacing : 0) : root.width
-
-                readonly property int itemSize: {
-                    if (autoSize) {
-                        return Kirigami.Units.iconSizes.roundedIconSize(Math.min(Math.min(root.width, root.height) / rowsOrColumns, Kirigami.Units.iconSizes.enormous))
-                    } else {
-                        return smallIconSize
-                    }
-                }
-
-                model: activeModel
-
-                delegate: ItemLoader {
-                    id: delegate
-
-                    width: tasksGrid.cellWidth
-                    height: tasksGrid.cellHeight
-
-                    // We need to recalculate the stacking order of the z values due to how keyboard navigation works
-                    // the tab order depends exclusively from this, so we redo it as the position in the list
-                    // ensuring tab navigation focuses the expected items
-                    Component.onCompleted: {
-                        let item = tasksGrid.itemAtIndex(index - 1);
-                        if (item) {
-                            Plasmoid.stackItemBefore(delegate, item)
-                        } else {
-                            item = tasksGrid.itemAtIndex(index + 1);
-                        }
-                        if (item) {
-                            Plasmoid.stackItemAfter(delegate, item)
-                        }
-                    }
-                }
-            }
-        }
-
-        Timer {
-            id: expandedSync
-            interval: 100
-            onTriggered: systemTrayState.expanded = dialog.visible;
-        }
-
-        //Main popup
-        PlasmaCore.AppletPopup {
-            id: dialog
-            objectName: "popupWindow"
-            visualParent: expander
-            popupDirection: switch (Plasmoid.location) {
-                case PlasmaCore.Types.TopEdge:
-                    return Qt.BottomEdge
-                case PlasmaCore.Types.LeftEdge:
-                    return Qt.RightEdge
-                case PlasmaCore.Types.RightEdge:
-                    return Qt.LeftEdge
-                default:
-                    return Qt.TopEdge
-            }
-            margin: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersFloatingApplets) ? Kirigami.Units.largeSpacing : 0
-
-            Behavior on margin {
-                NumberAnimation {
-                    // Since the panel animation won't be perfectly in sync,
-                    // using a duration larger than the panel animation results
-                    // in a better-looking animation.
-                    duration: Kirigami.Units.veryLongDuration
-                    easing.type: Easing.OutCubic
-                }
-            }
-
-            floating: Plasmoid.location == PlasmaCore.Types.Floating
-
-            removeBorderStrategy: PlasmaCore.AppletPopup.AtScreenEdges
-
-
-            hideOnWindowDeactivate: true
-            visible: systemTrayState.expanded
-            appletInterface: root
-
-            backgroundHints: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentPrefersOpaqueBackground) ? PlasmaCore.AppletPopup.SolidBackground : PlasmaCore.AppletPopup.StandardBackground
-
-            onVisibleChanged: {
-                if (!visible) {
-                    expandedSync.restart();
-                } else {
-                    dialog.requestActivate();
-                    if (expandedRepresentation.plasmoidContainer.visible) {
-                        expandedRepresentation.plasmoidContainer.forceActiveFocus();
-                    } else if (expandedRepresentation.hiddenLayout.visible) {
-                        expandedRepresentation.hiddenLayout.forceActiveFocus();
-                    }
-                }
-            }
-            mainItem: ExpandedRepresentation {
-                id: expandedRepresentation
-
-                Keys.onEscapePressed: event => {
-                    if (systemTrayState.activeApplet) {
-                        if (typeof systemTrayState.activeApplet?.backAction !== "undefined" && systemTrayState.activeApplet.backAction.enabled) {
-                            systemTrayState.activeApplet.backAction.trigger()
-                        } else {
-                            systemTrayState.setActiveApplet(null)
-                        }
-                    } else {
-                        systemTrayState.expanded = false
-                    }
-                }
-
-                // Being there forces the items to fully load, and they will be reparented in the stack one by one, this item is *never* visible
-                // it's important this item is parented to the popup, otherwise the full representation will be reparented every time the popup opens or closes
-                Item {
-                    id: preloadedStorage
-                    visible: false
-                }
-
-                // Draws a line between the applet dialog and the panel
-                LayoutMirroring.childrenInherit: true
-            }
+        onItemClicked: Plasmoid.expanded = false
+        onMenuRequested: item => {
+            Plasmoid.expanded = false;
+            menuHost.openFor(item, root);
         }
     }
 }

@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+# SNI-мост: пассивный монитор StatusNotifierItem -> JSON-состояние для QML-апплета.
+#
+# Watcher (org.kde.StatusNotifierWatcher) держит kded6 — мы только слушаем:
+# registrations/unregistrations, PropertiesChanged у элементов, LayoutUpdated
+# у их меню (com.canonical.dbusmenu). Никаких владений именами, ноль конфликтов.
+#
+# Состояние пишется атомарно (tmp + rename) одной строкой в JSON —
+# ридер апплета поллит tail-ом, как у аудио-визуализатора.
+# Зависимости: python-gobject, PIL (уже в системе).
+
+import base64
+import io
+import json
+import os
+import sys
+
+import dbus  # noqa: F401  — гарантирует доступность сессии через окружение
+from gi.repository import Gio, GLib
+from PIL import Image
+
+STATE_PATH = "/tmp/opencode/sni-state.json"
+WATCHER_SERVICE = "org.kde.StatusNotifierWatcher"
+WATCHER_PATH = "/StatusNotifierWatcher"
+SNI_IFACE = "org.kde.StatusNotifierItem"
+PROPS_IFACE = "org.freedesktop.DBus.Properties"
+MENU_IFACE = "com.canonical.dbusmenu"
+DBUS_IFACE = "org.freedesktop.DBus"
+
+# порядок категорий как в системном лотке (sortedsystemtraymodel.cpp)
+CATEGORY_ORDER = [
+    "UnknownCategory",
+    "ApplicationStatus",
+    "Communications",
+    "SystemServices",
+    "Hardware",
+]
+
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+items = {}  # service -> состояние для JSON
+icon_cache = {}  # service -> (пиксмап-хэш, data-url)
+last_state = None
+
+
+def fast_unpack(v):
+    """Распаковка GLib.Variant без патологического unpack()-оверрайда gi:
+    тот рекурсивно анпакует каждый байт массивов 'ay' (иконки) —
+    полмиллиона вызовов в секунду на живых данных. Здесь байтовые
+    массивы берутся memcpy-ом, скаляры — штатным unpack."""
+    t = v.get_type_string()
+    if t == "ay":
+        return v.get_data_as_bytes().get_data()
+    if t == "v":
+        return fast_unpack(v.get_child_value(0))
+    if t.startswith("a{"):
+        out = {}
+        for i in range(v.n_children()):
+            entry = v.get_child_value(i)
+            key = entry.get_child_value(0).unpack()
+            out[key] = fast_unpack(entry.get_child_value(1))
+        return out
+    if t.startswith("a"):
+        return [fast_unpack(v.get_child_value(i)) for i in range(v.n_children())]
+    if t.startswith("("):
+        return tuple(fast_unpack(v.get_child_value(i)) for i in range(v.n_children()))
+    return v.unpack()
+
+
+def pixmap_key(pixmaps):
+    return tuple((p[0], p[1], bytes(p[2])) for p in pixmaps)
+
+
+def cached_pixmap(service, pixmaps):
+    key = pixmap_key(pixmaps)
+    cached = icon_cache.get(service)
+    if cached and cached[0] == key:
+        return cached[1]
+    url = pixmap_to_dataurl(pixmaps)
+    icon_cache[service] = (key, url)
+    return url
+
+
+def call(service, path, iface, method, signature, args):
+    return bus.call_sync(
+        service, path, iface, method,
+        GLib.Variant(signature, tuple(args)),
+        None, Gio.DBusCallFlags.NONE, -1, None,
+    )
+
+
+def pixmap_to_dataurl(pixmaps):
+    """a(iiay) — (width, height, ARGB32 bytes) -> PNG data URL.
+    Панель рендерит иконки до ~48px: берём ближайшую к 64px сверху,
+    гигантские пиксмапы (256+) не кодируем — иначе состояние раздувается."""
+    if not pixmaps:
+        return ""
+    usable = [p for p in pixmaps if 0 < p[0] <= 128 and 0 < p[1] <= 128]
+    if not usable:
+        usable = [min(pixmaps, key=lambda p: p[0] * p[1])]
+    w, h, data = max(usable, key=lambda p: p[0] * p[1])
+    if w <= 0 or h <= 0 or len(data) < w * h * 4:
+        return ""
+    rgba = bytearray(len(data))
+    for i in range(0, len(data), 4):
+        a, r, g, b = data[i], data[i + 1], data[i + 2], data[i + 3]
+        rgba[i:i + 4] = bytes((r, g, b, a))
+    img = Image.frombytes("RGBA", (w, h), bytes(rgba))
+    # даунскейл гигантских пиксмапов: панель рендерит до ~48px
+    if max(w, h) > 96:
+        scale = 64 / max(w, h)
+        img = img.resize((max(1, round(w * scale)), max(1, round(h * scale))),
+                         Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def parse_menu_node(node):
+    """(id, {props}, [children]) -> плоский JSON-узел; данные уже распакованы."""
+    node_id, props, children = node
+    out = {"id": node_id}
+    for key in ("label", "enabled", "visible", "type", "state",
+                "icon-name", "children-display", "toggle-type", "shortcut"):
+        if key in props:
+            out[key] = props[key]
+    if isinstance(out.get("shortcut"), list):
+        # a(as) -> "Ctrl+Alt+T"
+        parts = []
+        for combo in out["shortcut"] or []:
+            parts.append("+".join(combo))
+        out["shortcut"] = "+".join(parts)
+    out["children"] = [parse_menu_node(child) for child in children if child]
+    return out
+
+
+def fetch_menu(service, menu_path):
+    if not menu_path:
+        return None
+    try:
+        result = call(service, menu_path, MENU_IFACE, "GetLayout",
+                      "(iias)", [0, -1, []])
+        unpacked = fast_unpack(result)
+        revision, layout = unpacked
+        tree = parse_menu_node(layout)
+        tree["revision"] = revision
+        return tree
+    except GLib.Error:
+        return None
+
+
+def read_item_properties(service, path):
+    try:
+        props = call(service, path, PROPS_IFACE, "GetAll", "(s)", [SNI_IFACE])
+        return fast_unpack(props)[0]
+    except GLib.Error:
+        return None
+
+
+def item_state(service, path):
+    props = read_item_properties(service, path)
+    if props is None:
+        return None
+
+    tooltip = props.get("ToolTip")
+    tip_title, tip_subtitle = "", ""
+    if tooltip:
+        # (s a(iiay) s s s): iconName, pixmap, title, description, id
+        tip = tooltip.unpack() if hasattr(tooltip, "unpack") else tooltip
+        try:
+            tip_title = tip[2] or ""
+            tip_subtitle = tip[3] or ""
+        except (IndexError, TypeError):
+            pass
+
+    icon_name = props.get("IconName") or ""
+    icon = icon_name if icon_name else cached_pixmap(service, props.get("IconPixmap") or [])
+    attention_icon_name = props.get("AttentionIconName") or ""
+    attention_icon = attention_icon_name if attention_icon_name else \
+        cached_pixmap(service, props.get("AttentionIconPixmap") or [])
+
+    menu_path = str(props.get("Menu") or "")
+    if menu_path and not menu_path.startswith("/"):
+        menu_path = "/" + menu_path
+
+    return {
+        "service": service,
+        "path": path,
+        "menuPath": menu_path,
+        "id": props.get("Id") or service,
+        "title": props.get("Title") or props.get("Id") or service,
+        "category": props.get("Category") or "UnknownCategory",
+        "status": props.get("Status") or "Passive",
+        "itemIsMenu": bool(props.get("ItemIsMenu")),
+        "icon": icon,
+        "attentionIcon": attention_icon,
+        "tooltipTitle": tip_title,
+        "tooltipSubtitle": tip_subtitle,
+        "menu": None,
+    }
+
+
+def sort_items():
+    def key(item):
+        category = item["category"] if item["category"] in CATEGORY_ORDER else "UnknownCategory"
+        return (CATEGORY_ORDER.index(category), item["title"].lower())
+
+    return sorted(items.values(), key=key)
+
+
+def write_state(force=False):
+    global last_state
+    state = {"items": sort_items()}
+    encoded = json.dumps(state, separators=(",", ":"), ensure_ascii=False)
+    if not force and encoded == last_state:
+        # heartbeat: метка живости без перезаписи содержимого
+        os.utime(STATE_PATH)
+        return
+    last_state = encoded
+    tmp = STATE_PATH + ".tmp"
+    with open(tmp, "w") as fh:
+        fh.write(encoded + "\n")
+    os.replace(tmp, STATE_PATH)
+
+
+def refresh_item(service, path, with_menu=True):
+    state = item_state(service, path)
+    if state is None:
+        return
+    old = items.get(service)
+    if with_menu and state["menuPath"]:
+        state["menu"] = fetch_menu(service, state["menuPath"])
+        if state["menu"] is None and old:
+            state["menu"] = old.get("menu")
+    items[service] = state
+    write_state()
+
+
+def add_item(registered):
+    #注册 строка: "busname" или "busname/path"
+    registered = registered.unpack() if hasattr(registered, "unpack") else registered
+    if not registered:
+        return
+    service, _, path = registered.partition("/")
+    path = "/" + path if path else "/StatusNotifierItem"
+    refresh_item(service, path)
+
+
+def remove_item(service):
+    if service in items:
+        del items[service]
+        icon_cache.pop(service, None)
+        write_state()
+
+
+def on_watcher_signal(conn, sender, path, iface, signal, params):
+    if signal == "StatusNotifierItemRegistered":
+        add_item(list(params.unpack())[0])
+    elif signal == "StatusNotifierItemUnregistered":
+        service = list(params.unpack())[0].partition("/")[0]
+        remove_item(service)
+
+
+def on_owner_changed(conn, sender, path, iface, signal, params):
+    name, old_owner, new_owner = params.unpack()
+    if new_owner == "" and name in items:
+        # элемент умер без Unregister
+        remove_item(name)
+
+
+def on_properties_changed(conn, sender, path, iface, signal, params):
+    if sender in items and items[sender]["path"] == path:
+        refresh_item(sender, path)
+
+
+def on_layout_updated(conn, sender, path, iface, signal, params):
+    if sender in items and items[sender].get("menuPath") == path:
+        item = items[sender]
+        menu = fetch_menu(sender, item["menuPath"])
+        if menu is not None:
+            item["menu"] = menu
+            write_state()
+
+
+def periodic_refresh():
+    # страховка: пропущенные сигналы, изменения меню без LayoutUpdated
+    for service, item in list(items.items()):
+        refresh_item(service, item["path"])
+    return GLib.SOURCE_CONTINUE
+
+
+def initial_load():
+    try:
+        props = call(WATCHER_SERVICE, WATCHER_PATH, PROPS_IFACE, "GetAll", "(s)",
+                     ["org.kde.StatusNotifierWatcher"])
+        registered = props.unpack()[0].get("RegisteredStatusNotifierItems") or []
+    except GLib.Error as exc:
+        print(f"sni-bridge: watcher недоступен ({exc.message}), ждём сигналов", file=sys.stderr)
+        return
+    for entry in registered:
+        add_item(entry)
+
+
+def main():
+    if not os.path.isdir(os.path.dirname(STATE_PATH)):
+        os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+
+    for iface, handler in (
+        (WATCHER_SERVICE, on_watcher_signal),
+        (PROPS_IFACE, on_properties_changed),
+        (MENU_IFACE, on_layout_updated),
+        (DBUS_IFACE, on_owner_changed),
+    ):
+        bus.signal_subscribe(
+            sender=None, interface_name=iface, member=None, object_path=None,
+            arg0=None, flags=Gio.DBusSignalFlags.NONE,
+            callback=handler,
+        )
+
+    initial_load()
+    write_state()
+    GLib.timeout_add_seconds(3, periodic_refresh)
+    GLib.MainLoop().run()
+
+
+if __name__ == "__main__":
+    main()
