@@ -1,22 +1,21 @@
 {
-    "KPackageStructure": "Plasma/Applet",
-    "KPlugin": {
-        "Authors": [
-            {
-                "Name": "Maxim Kuznetsov"
-            }
-        ],
-        "Category": "System Information",
-        "Description": "Application tray icons (SNI) with own bridge, no system tray fork",
-        "Description[ru]": "Иконки приложений в лотке (SNI) через собственный мост, без форка системного лотка",
-        "Icon": "preferences-system-notifications",
-        "Id": "intaria.desktop-app-tray",
-        "License": "GPL-2.0-or-later",
-        "Name": "App Tray",
-        "Name[ru]": "Лоток приложений",
-        "Version": "1.0.0",
-        "Website": "https://github.com/Intaria/desktop-app-tray"
-    },
-    "X-Plasma-API": "declarativeappletscript",
-    "X-Plasma-MainScript": "ui/main.qml"
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Authors": [
+      {
+        "Name": "Maxim Kuznetsov"
+      }
+    ],
+    "Category": "System Information",
+    "Description": "Application tray icons (SNI) with own bridge, no system tray fork",
+    "Description[ru]": "Иконки приложений в лотке (SNI) через собственный мост, без форка системного лотка",
+    "Icon": "preferences-system-notifications",
+    "Id": "intaria.desktop-app-tray",
+    "License": "GPL-2.0-or-later",
+    "Name": "App Tray",
+    "Name[ru]": "Лоток приложений",
+    "Version": "1.0.0",
+    "Website": "https://github.com/Intaria/desktop-app-tray"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
 }

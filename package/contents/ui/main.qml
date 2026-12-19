@@ -16,6 +16,9 @@ PlasmoidItem {
 
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
 
+    // состояние стрелки: только видимость popup (ставится HiddenPopup.onVisibleChanged)
+    property bool trayExpanded: false
+
     SniBridge {
         id: bridge
     }
@@ -25,7 +28,6 @@ PlasmoidItem {
         bridge: bridge
     }
 
-    // разделение: панель vs popup
     // как у системного лотка: перечисленные — в панели, остальное — в popup
     readonly property var panelIdsList: {
         const raw = Plasmoid.configuration.panelIds || "";
@@ -37,9 +39,17 @@ PlasmoidItem {
     readonly property var hiddenItems: bridge.items.filter(
         it => !panelIdsList.includes(it.id) || it.status === "Passive")
 
+    // полоса: стрелка СЛЕВА (как у форка), затем иконки
     compactRepresentation: RowLayout {
         id: stripRow
         spacing: Kirigami.Units.smallSpacing
+
+        ExpanderArrow {
+            Layout.fillHeight: true
+            Layout.preferredWidth: height
+            expanded: root.trayExpanded
+            visible: root.hiddenItems.length > 0
+        }
 
         Repeater {
             model: root.visibleItems
@@ -57,18 +67,13 @@ PlasmoidItem {
                 onMenuRequested: item => menuHost.openFor(item, this)
             }
         }
-
-        ExpanderArrow {
-            Layout.fillHeight: true
-            Layout.preferredWidth: height
-            visible: root.hiddenItems.length > 0
-        }
     }
 
     fullRepresentation: HiddenPopup {
         hiddenItems: root.hiddenItems
         bridge: bridge
 
+        onPopupVisibilityChanged: visible => root.trayExpanded = visible
         onItemClicked: Plasmoid.expanded = false
         onMenuRequested: item => {
             Plasmoid.expanded = false;

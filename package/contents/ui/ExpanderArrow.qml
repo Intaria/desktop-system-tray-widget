@@ -10,12 +10,14 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 
-// Стрелка-экспандер: порт из форка (без фона, без ротации)
+// Стрелка-экспандер: порт из форка (без фона, без ротации).
+// Состояние приходит свойством expanded (видимость popup) — контекстные
+// меню его не трогают, переворачивается только сам лоток.
 PlasmaCore.ToolTipArea {
     id: expander
 
+    property bool expanded: false
     property int iconSize: Kirigami.Units.iconSizes.smallMedium
-    readonly property bool expanded: Plasmoid.expanded ?? false
 
     implicitWidth: Math.round(iconSize * 0.9)
     implicitHeight: Math.round(iconSize * 0.9)
